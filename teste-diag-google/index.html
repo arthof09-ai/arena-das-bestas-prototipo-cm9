@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TESTE-DIAG-GOOGLE — diagnóstico do Entrar com o Google</title>
+<style>
+  body { background:#17191d; color:#f2e7c9; font-family: monospace;
+         margin:0; padding:14px; }
+  h1 { font-size:20px; margin:4px 0 10px; }
+  #info { font-size:14px; white-space:pre-wrap; word-break:break-all;
+          border:1px solid #8a6d2f; padding:10px; margin-bottom:12px; }
+  #botao { display:block; width:100%; padding:26px 10px; font-size:24px;
+           font-weight:bold; background:#c9a227; color:#17191d;
+           border:none; border-radius:10px; margin-bottom:14px; }
+  #botao:active { background:#e8c84a; }
+  #registo { font-size:17px; line-height:1.5; white-space:pre-wrap;
+             word-break:break-word; }
+  .ok { color:#8be08b; } .mau { color:#ff9c8a; } .passo { color:#ffd968; }
+</style>
+</head>
+<body>
+<h1>TESTE-DIAG-GOOGLE</h1>
+<div id="info">a preparar…</div>
+<button id="botao">COMEÇAR O TESTE</button>
+<div id="registo"></div>
+<script>
+"use strict";
+var T0 = Date.now();
+var registo = document.getElementById('registo');
+var n = 0;
+function escrever(texto, classe) {
+  n++;
+  var linha = document.createElement('div');
+  if (classe) linha.className = classe;
+  linha.textContent = n + '. [' + (Date.now() - T0) + ' ms] ' + texto;
+  registo.appendChild(linha);
+}
+window.addEventListener('error', function (e) {
+  escrever('ERRO DA PÁGINA: ' + (e.message || e.type), 'mau');
+});
+
+/* ---------- informação do aparelho/navegador (ao abrir) ---------- */
+(function () {
+  var linhas = [];
+  linhas.push('userAgent: ' + navigator.userAgent);
+  linhas.push('crossOriginIsolated (nesta página simples): ' +
+    String(window.crossOriginIsolated));
+  linhas.push('cookies ligados (navigator.cookieEnabled): ' +
+    String(navigator.cookieEnabled));
+  document.getElementById('info').textContent = linhas.join('\n');
+  if (document.hasStorageAccess) {
+    document.hasStorageAccess().then(function (tem) {
+      escrever('hasStorageAccess (acesso a cookies sem partição): ' +
+        String(tem));
+    }).catch(function (e) {
+      escrever('hasStorageAccess falhou: ' + e, 'mau');
+    });
+  } else {
+    escrever('hasStorageAccess: não existe neste navegador');
+  }
+  escrever('página aberta — toque em COMEÇAR O TESTE', 'passo');
+})();
+
+/* =====================================================================
+   O PEDIDO AO GOOGLE — CÓPIA EXACTA DO FLUXO DA PORTA DO PORTE
+   (entrada.gd, JS_GOOGLE, build a8a1b6b): mesmo Client ID, mesmo
+   carregamento preguiçoso do script, mesmo initialize, mesmo prompt.
+   A ÚNICA diferença: os callbacks escrevem tudo no ecrã, incluindo os
+   motivos que a porta deita fora (getNotDisplayedReason etc.).
+   ===================================================================== */
+var CLIENT = '138536166035-rmfvrhguihp5ec1oiat02m0uoil7sou1.apps.googleusercontent.com';
+var gisPromise = null;
+
+function carregarGisDiag() {
+  if (window.google && google.accounts && google.accounts.id) {
+    escrever('script do Google já estava carregado', 'ok');
+    return Promise.resolve();
+  }
+  if (gisPromise) return gisPromise;
+  gisPromise = new Promise(function (resolve, reject) {
+    var estourou = false;
+    var t = setTimeout(function () {
+      estourou = true; gisPromise = null;
+      escrever('TIMEOUT de 10 s: o script do Google nem carregou nem falhou', 'mau');
+      reject(new Error('gis-timeout'));
+    }, 10000);
+    var s = document.createElement('script');
+    s.src = 'https://accounts.google.com/gsi/client';
+    s.async = true;
+    escrever('a pedir o script https://accounts.google.com/gsi/client …', 'passo');
+    s.onload = function () {
+      if (!estourou) {
+        clearTimeout(t);
+        escrever('script do Google CARREGOU (onload)', 'ok');
+        escrever('window.google existe: ' + String(!!window.google) +
+          ' · google.accounts.id existe: ' +
+          String(!!(window.google && google.accounts && google.accounts.id)));
+        resolve();
+      }
+    };
+    s.onerror = function () {
+      if (!estourou) {
+        clearTimeout(t); gisPromise = null;
+        escrever('script do Google FALHOU a carregar (onerror)', 'mau');
+        reject(new Error('gis-falhou'));
+      }
+    };
+    document.head.appendChild(s);
+  });
+  return gisPromise;
+}
+
+function decifrarJwt(token) {
+  try {
+    var parte = token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+    while (parte.length % 4) parte += '=';
+    return JSON.parse(decodeURIComponent(escape(atob(parte))));
+  } catch (e) { return null; }
+}
+
+function pedirGoogleDiag() {
+  escrever('— toque recebido: a correr o fluxo da porta —', 'passo');
+  carregarGisDiag().then(function () {
+    google.accounts.id.initialize({
+      client_id: CLIENT,
+      callback: function (resposta) {
+        var cred = resposta && resposta.credential ? resposta.credential : '';
+        escrever('CALLBACK DO GOOGLE: credencial recebida, ' +
+          cred.length + ' caracteres', cred ? 'ok' : 'mau');
+        var claims = cred ? decifrarJwt(cred) : null;
+        if (claims) {
+          escrever('token: iss=' + claims.iss + ' · aud confere: ' +
+            String(claims.aud === CLIENT) + ' · email_verified=' +
+            String(claims.email_verified) + ' · email=' +
+            (claims.email || '(sem email)'));
+        }
+        escrever('RESULTADO: O GOOGLE FUNCIONOU NESTA PÁGINA', 'ok');
+      }
+    });
+    escrever('initialize() feito — a chamar prompt()', 'passo');
+    google.accounts.id.prompt(function (momento) {
+      if (!momento) { escrever('prompt: notification vazia', 'mau'); return; }
+      if (momento.isDisplayMoment && momento.isDisplayMoment()) {
+        escrever('prompt: MOMENTO DE EXIBIÇÃO (a caixa do Google apareceu ou vai aparecer)', 'ok');
+      }
+      if (momento.isDisplayed && momento.isDisplayed()) {
+        escrever('prompt: isDisplayed = true', 'ok');
+      }
+      if (momento.isNotDisplayed && momento.isNotDisplayed()) {
+        escrever('prompt: NÃO EXIBIDO — motivo (getNotDisplayedReason): ' +
+          momento.getNotDisplayedReason(), 'mau');
+        escrever('RESULTADO: O GOOGLE NÃO FALOU — o motivo está na linha acima', 'mau');
+      }
+      if (momento.isSkippedMoment && momento.isSkippedMoment()) {
+        escrever('prompt: SALTADO — motivo (getSkippedReason): ' +
+          momento.getSkippedReason(), 'mau');
+        escrever('RESULTADO: O GOOGLE NÃO FALOU — o motivo está na linha acima', 'mau');
+      }
+      if (momento.isDismissedMoment && momento.isDismissedMoment()) {
+        escrever('prompt: FECHADO PELO UTILIZADOR — motivo (getDismissedReason): ' +
+          momento.getDismissedReason(), 'mau');
+      }
+    });
+    escrever('prompt() chamado — a aguardar a resposta do Google…', 'passo');
+  }).catch(function (e) {
+    escrever('o pedido ao Google morreu antes do prompt: ' +
+      (e && e.message ? e.message : e), 'mau');
+    escrever('RESULTADO: O GOOGLE NÃO FALOU — falha no carregamento', 'mau');
+  });
+}
+
+document.getElementById('botao').addEventListener('click', pedirGoogleDiag);
+</script>
+</body>
+</html>
