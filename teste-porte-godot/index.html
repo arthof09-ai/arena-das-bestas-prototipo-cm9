@@ -1,9 +1,33 @@
+<!-- Shell propria do porte (REM-2, R6/PWA) — derivada da
+     shell padrao do Godot 4.7.2 (godot.html dos templates de
+     exportacao), com tres mudancas, todas da fonte
+     (pub-mapa-ref133/repo/jogo-t1/index.html):
+       1. lang="pt-BR" (o lang do manifest da fonte);
+       2. <link rel="manifest" href="manifest.webmanifest"> —
+          o manifest E o da fonte, byte a byte, servido ao
+          lado da pagina (ficha shell/manifest.webmanifest),
+          NAO o index.manifest.json gerado pelo preset;
+       3. icones da pagina = os da fonte (icone-192/512),
+          servidos ao lado.
+     O service worker tambem e o da fonte (shell/sw.js,
+     rede-sempre, byte a byte), registado pelo script do
+     head_include com updateViaCache 'none' como na fonte.
+     Por isso o preset Web leva progressive_web_app/
+     enabled=false: o PWA deixou de ser o gerado (que
+     cacheava e nao emitia short_name/lang/theme_color/
+     192/maskable) e passou a ser servido a mao, igual.
+     A publicacao copia para junto do index.html:
+     shell/sw.js, shell/manifest.webmanifest e
+     ativos/icones/icone-{192,512,maskable-512}.png. -->
 <!DOCTYPE html>
-<html lang="en">
+<html lang="pt-BR">
 	<head>
 		<meta charset="utf-8">
 		<meta name="viewport" content="width=device-width, user-scalable=no, initial-scale=1.0">
-		<title>Assimilacao — Porte do Navegador (Campo)</title>
+		<title>Campo de Batalha · Assimilação</title>
+		<link rel="manifest" href="manifest.webmanifest">
+		<link rel="icon" type="image/png" sizes="192x192" href="icone-192.png">
+		<link rel="icon" type="image/png" sizes="512x512" href="icone-512.png">
 		<style>
 html, body, #canvas {
 	margin: 0;
@@ -38,7 +62,7 @@ body {
 }
 
 #status {
-	background-color: #242424;
+	background-color: #17191d;
 	display: flex;
 	flex-direction: column;
 	justify-content: center;
@@ -92,7 +116,94 @@ body {
 		</style>
 		<link id="-gd-engine-icon" rel="icon" type="image/png" href="index.icon.png" />
 <link rel="apple-touch-icon" href="index.apple-touch-icon.png"/>
-
+<meta name="theme-color" content="#14100a">
+<style>
+#status-progress { display: none !important; }
+#status-splash { height: 100%; width: 100%; object-fit: contain; }
+#status { transition: opacity 350ms ease; }
+</style>
+<script>
+window.addEventListener('DOMContentLoaded', function () {
+  var st = document.getElementById('status');
+  if (!st) { return; }
+  var remover = st.remove.bind(st);
+  st.remove = function () {
+    st.style.opacity = '0';
+    setTimeout(remover, 360);
+  };
+});
+</script>
+<script>
+/* REM-2 (A-12) — a ponte GIS da shell: o carregarGis/
+   pedirGoogle da fonte (entrada.js:191-243) transplantados.
+   O script do Google so e pedido quando a entrada chama
+   window.__portePedirGoogle(uso); o desfecho aterra em
+   window.__porteGoogleResultado ('token:<credencial>' ou
+   'morto') e o GDScript sonda-o por JavaScriptBridge —
+   a verificacao do token faz-se LA, no grau da fonte. */
+window.__porteGoogleResultado = '';
+window.__porteGisCarregado = null;
+window.__porteCarregarGis = function () {
+  if (window.google && google.accounts && google.accounts.id) return Promise.resolve();
+  if (window.__porteGisCarregado) return window.__porteGisCarregado;
+  window.__porteGisCarregado = new Promise(function (resolve, reject) {
+    var estourou = false;
+    var temporizador = setTimeout(function () {
+      estourou = true; window.__porteGisCarregado = null;
+      reject(new Error('gis-timeout'));
+    }, 10000);
+    var s = document.createElement('script');
+    s.src = 'https://accounts.google.com/gsi/client';
+    s.async = true;
+    s.onload = function () { if (!estourou) { clearTimeout(temporizador); resolve(); } };
+    s.onerror = function () { if (!estourou) { clearTimeout(temporizador); window.__porteGisCarregado = null; reject(new Error('gis-falhou')); } };
+    document.head.appendChild(s);
+  });
+  return window.__porteGisCarregado;
+};
+window.__portePedirGoogle = function (uso) {
+  window.__porteCarregarGis().then(function () {
+    google.accounts.id.initialize({
+      client_id: '138536166035-rmfvrhguihp5ec1oiat02m0uoil7sou1.apps.googleusercontent.com',
+      callback: function (resposta) {
+        window.__porteGoogleResultado = (resposta && resposta.credential) ? ('token:' + resposta.credential) : 'morto';
+      }
+    });
+    google.accounts.id.prompt(function (momento) {
+      if (momento && (momento.isNotDisplayed() || momento.isSkippedMoment())) {
+        window.__porteGoogleResultado = 'morto';
+      }
+    });
+  }).catch(function () { window.__porteGoogleResultado = 'morto'; });
+};
+/* REM-2 (R6/PWA) — o service worker E o da fonte (sw.js,
+   rede-sempre), registado como na fonte: updateViaCache
+   'none', e falha de registo nunca parte a entrada. */
+if ('serviceWorker' in navigator) {
+  try {
+    navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' })
+      .catch(function () { /* sem SW, o jogo vive como antes */ });
+  } catch (e) { /* idem */ }
+}
+</script>
+<style>
+#cr4perda{position:fixed;inset:0;background:#17191d;color:#e8e3d5;display:none;align-items:center;justify-content:center;z-index:9999;font-family:Georgia,serif;text-align:center;padding:24px}
+#cr4perda .caixa{max-width:420px}
+#cr4perda h1{color:#d4af37;font-size:22px;margin:0 0 12px}
+#cr4perda p{font-size:16px;line-height:1.5;margin:0 0 20px}
+#cr4perda button{background:#d4af37;color:#17191d;border:0;border-radius:8px;font-size:17px;padding:12px 28px;cursor:pointer;font-family:inherit}
+</style>
+<div id="cr4perda"><div class="caixa"><h1>O desenho parou</h1><p>O aparelho ficou sem força para o gráfico desta página. Recarregue para entrar outra vez.</p><button onclick="location.reload()">Recarregar</button></div></div>
+<script>
+(function(){
+function mostrar(){var d=document.getElementById('cr4perda');if(d){d.style.display='flex';}}
+function ligar(){var c=document.getElementById('canvas');if(c&&!c.__cr4){c.__cr4=true;c.addEventListener('webglcontextlost',function(e){e.preventDefault();mostrar();},false);}}
+document.addEventListener('DOMContentLoaded',ligar);
+setInterval(ligar,1000);
+var alerta=window.alert;
+window.alert=function(m){if(typeof m==='string'&&m.indexOf('WebGL')>=0){mostrar();return;}return alerta.apply(window,arguments);};
+})();
+</script>
 	</head>
 	<body>
 		<canvas id="canvas">
@@ -111,7 +222,7 @@ body {
 
 		<script src="index.js"></script>
 		<script>
-const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":77259124,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":96816908,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
 const GODOT_THREADS_ENABLED = false;
 const engine = new Engine(GODOT_CONFIG);
 
