@@ -118,7 +118,11 @@ body {
 <link rel="apple-touch-icon" href="index.apple-touch-icon.png"/>
 <meta name="theme-color" content="#14100a">
 <style>
-#status-progress { display: none !important; }
+#status-progress { -webkit-appearance: none; appearance: none; height: 10px; border: 1px solid #d4af37; border-radius: 5px; background-color: #241d10; }
+#status-progress::-webkit-progress-bar { background-color: #241d10; }
+#status-progress::-webkit-progress-value { background-color: #d4af37; }
+#status-progress::-moz-progress-bar { background-color: #d4af37; }
+#carga-texto { position: fixed; left: 0; right: 0; bottom: 14%; margin: 0; text-align: center; color: #d4af37; font-family: Georgia, serif; font-size: 17px; letter-spacing: 0.04em; text-shadow: 0 1px 3px #000; z-index: 5; pointer-events: none; }
 #status-splash { height: 100%; width: 100%; object-fit: contain; }
 #status { transition: opacity 350ms ease; }
 </style>
@@ -160,6 +164,25 @@ document.addEventListener('DOMContentLoaded',ligar);
 setInterval(ligar,1000);
 var alerta=window.alert;
 window.alert=function(m){if(typeof m==='string'&&m.indexOf('WebGL')>=0){mostrar();return;}return alerta.apply(window,arguments);};
+})();
+</script>
+<div id="carga-texto">A carregar o jogo…</div>
+<script>
+(function () {
+  var texto = document.getElementById('carga-texto');
+  if (!texto) { return; }
+  var timer = setInterval(function () {
+    var st = document.getElementById('status');
+    var bar = document.getElementById('status-progress');
+    if (!st || !bar) { texto.style.display = 'none'; clearInterval(timer); return; }
+    if (bar.style.display === 'none' || st.style.opacity === '0') { texto.style.display = 'none'; return; }
+    texto.style.display = 'block';
+    if (bar.max > 0 && bar.value > 0) {
+      texto.textContent = 'A carregar o jogo… ' + Math.round(100 * bar.value / bar.max) + '%';
+    } else {
+      texto.textContent = 'A carregar o jogo…';
+    }
+  }, 250);
 })();
 </script>
 	</head>
