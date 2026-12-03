@@ -49,6 +49,7 @@
     <button id="btn-armar" type="button">Armar a camada</button>
     <button id="btn-mostrar" type="button">Mostrar a camada</button>
     <button id="btn-testemunha" type="button">Testemunha — fluxo simples (diag1)</button>
+    <a href="?testemunha=1" style="background:#2a2118;color:#e8e3d5;border:1px solid #d4af37;border-radius:8px;font-size:13.5px;padding:10px 12px;text-decoration:none">Testemunha isolada (página nova, sem pré-carga)</a>
   </div>
 </div>
 <div id="zona-palco">
@@ -340,7 +341,9 @@ if (window.visualViewport)
 
 /* ---- a testemunha: o fluxo simples da diag1, na mesma página ---- */
 document.getElementById('btn-testemunha').addEventListener('click', function () {
-  log('TESTEMUNHA: clique DOM directo — a carregar o GIS dentro do clique (como a diag1)', 'passo');
+  log('TESTEMUNHA: clique DOM directo — GIS já presente antes do clique: ' +
+    !!(window.google && google.accounts) +
+    ' — a carregar o GIS dentro do clique (como a diag1)', 'passo');
   window.__porteGisCarregar().then(function () {
     google.accounts.id.initialize({
       client_id: CLIENT_ID,
@@ -364,6 +367,7 @@ document.getElementById('btn-testemunha').addEventListener('click', function () 
 });
 
 /* ---- arranque: o ambiente, como na diag1 ---- */
+var modoTestemunha = /[?&]testemunha=1/.test(location.search);
 (function () {
   var d = window.devicePixelRatio || 1;
   log('ambiente: DPR=' + d + ' · janela ' + window.innerWidth + '×' +
@@ -375,7 +379,12 @@ document.getElementById('btn-testemunha').addEventListener('click', function () 
     document.hasStorageAccess().then(function (v) {
       log('hasStorageAccess=' + v, 'info');
     });
-  armar(false);
+  if (modoTestemunha) {
+    log('MODO TESTEMUNHA ISOLADA: sem armação e sem pré-carga — o GIS ' +
+      'só nasce dentro do clique da testemunha, como na diag1', 'passo');
+  } else {
+    armar(false);
+  }
 })();
 </script>
 </body>
