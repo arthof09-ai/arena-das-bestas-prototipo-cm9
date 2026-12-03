@@ -1,0 +1,382 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TESTE-DIAG-GOOGLE2 — diagnóstico da camada (porte)</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #0c0a08; color: #e8e3d5;
+    font-family: monospace; }
+  #topo { padding: 8px 10px; background: #171310; border-bottom: 1px solid #4a3a1a; }
+  #topo h1 { font-size: 15px; margin: 0 0 6px; color: #d4af37; font-family: Georgia, serif; }
+  #topo p { font-size: 12.5px; margin: 3px 0; line-height: 1.45; }
+  .linha-botoes { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+  .linha-botoes button { background: #2a2118; color: #e8e3d5; border: 1px solid #d4af37;
+    border-radius: 8px; font-size: 13.5px; padding: 10px 12px; font-family: inherit; }
+  .linha-botoes button:active { background: #4a3a1a; }
+  /* o palco = a «tela» falsa do jogo */
+  #zona-palco { position: relative; height: 46vh; min-height: 340px; }
+  #palco { position: absolute; inset: 0; overflow: hidden;
+    background: radial-gradient(120% 90% at 50% 0%, #4a1420 0%, #20090f 55%, #0c0a08 100%); }
+  #painel { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+    width: 310px; max-width: 86%; background: rgba(16, 12, 8, 0.94);
+    border: 1px solid #d4af37; border-radius: 14px; padding: 16px 18px 14px;
+    box-sizing: border-box; }
+  #painel h2 { margin: 0 0 8px; font-size: 14px; letter-spacing: 0.14em;
+    color: #d4af37; font-family: Georgia, serif; }
+  #erro-falso { color: #e88; font-size: 12.5px; min-height: 0; margin: 0 0 6px;
+    line-height: 1.4; }
+  #botao-desenhado { display: block; width: 100%; height: 44px; border: 0;
+    border-radius: 8px; background: #20242c; color: #fff; font-size: 16.5px;
+    font-family: inherit; cursor: pointer; }
+  #botao-desenhado:active { background: #39404e; }
+  #senha-falsa { text-align: center; color: #d9c98a; font-size: 13.5px;
+    text-decoration: underline; margin: 10px 0 2px; }
+  #registo { padding: 8px 10px 30px; font-size: 12.5px; line-height: 1.5;
+    white-space: pre-wrap; word-break: break-word; }
+  .ok { color: #7dd87d; } .mau { color: #e88; } .passo { color: #f2d06b; }
+  .info { color: #bdb49e; }
+</style>
+</head>
+<body>
+<div id="topo">
+  <h1>TESTE-DIAG-GOOGLE2 — a camada da porta, passo a passo</h1>
+  <p>1) Espere a linha «CAMADA ARMADA». 2) Toque no botão
+  «Entrar com o Google» do painel, como no jogo. 3) Se quiser ver a
+  camada, toque em «Mostrar a camada» e fotografe. 4) A testemunha é
+  só DEPOIS do toque no painel. 5) No fim, mande a foto desta página.</p>
+  <div class="linha-botoes">
+    <button id="btn-armar" type="button">Armar a camada</button>
+    <button id="btn-mostrar" type="button">Mostrar a camada</button>
+    <button id="btn-testemunha" type="button">Testemunha — fluxo simples (diag1)</button>
+  </div>
+</div>
+<div id="zona-palco">
+  <div id="palco">
+    <div id="painel">
+      <h2>ENTRAR COMO MESTRE (TESTE)</h2>
+      <p id="erro-falso"></p>
+      <button id="botao-desenhado" type="button"><span style="color:#ea4335">G</span>&nbsp; Entrar com o Google</button>
+      <p id="senha-falsa">Entrar com a senha</p>
+    </div>
+  </div>
+</div>
+<div id="registo"></div>
+<script>
+'use strict';
+/* ================================================================
+   DIAG2 — imita EXACTAMENTE o mecanismo da porta do jogo (v1):
+   camada DOM invisível armada sobre o botão, GIS PRÉ-CARREGADO
+   ao armar, initialize+prompt dentro do clique da camada.
+   O que muda em relação ao jogo: CADA passo e CADA motivo é
+   impresso no ecrã. O palco faz de tela; o recto do botão
+   desenhado é convertido para «píxeis do aparelho» (× DPR) e a
+   camada é posta com a MESMA fórmula de __porteGoogleRect
+   (recto da tela + recto do jogo ÷ DPR).
+   ================================================================ */
+var CLIENT_ID = '138536166035-rmfvrhguihp5ec1oiat02m0uoil7sou1.apps.googleusercontent.com';
+var t0 = Date.now();
+var nLinha = 0;
+var reg = document.getElementById('registo');
+var ultimoDiv = null, scrollTimer = null;
+function log(texto, classe) {
+  nLinha++;
+  var div = document.createElement('div');
+  if (classe) div.className = classe;
+  div.textContent = nLinha + '. [' + (Date.now() - t0) + ' ms] ' + texto;
+  reg.appendChild(div);
+  ultimoDiv = div;
+  // o scroll da página é ADIADO: rolar entre o toque e a soltura
+  // deslocava o palco e o clique perdia a camada (medido no
+  // teste local do instrumento — no jogo não há scroll)
+  if (scrollTimer) clearTimeout(scrollTimer);
+  scrollTimer = setTimeout(function () {
+    if (ultimoDiv) ultimoDiv.scrollIntoView({ block: 'end' });
+  }, 450);
+}
+function rectTxt(r) {
+  return 'x=' + Math.round(r.left) + ' y=' + Math.round(r.top) +
+    ' w=' + Math.round(r.width) + ' h=' + Math.round(r.height);
+}
+
+/* ---- o carregador do GIS: VERBATIM o da porta (__porteGisCarregar) ---- */
+window.__porteGis = null;
+window.__porteGisCarregar = function () {
+  if (!window.__porteGis) {
+    window.__porteGis = new Promise(function (resolve, reject) {
+      if (window.google && google.accounts && google.accounts.id) {
+        resolve(); return;
+      }
+      var estourou = false;
+      var t = setTimeout(function () {
+        estourou = true; window.__porteGis = null;
+        reject(new Error('gis-timeout'));
+      }, 10000);
+      var s = document.createElement('script');
+      s.src = 'https://accounts.google.com/gsi/client';
+      s.async = true;
+      s.onload = function () {
+        if (!estourou) { clearTimeout(t); resolve(); }
+      };
+      s.onerror = function () {
+        if (!estourou) {
+          clearTimeout(t); window.__porteGis = null;
+          reject(new Error('gis-falhou'));
+        }
+      };
+      document.head.appendChild(s);
+    });
+  }
+  return window.__porteGis;
+};
+
+/* ---- a camada: a máquina da v1 (livre→armado→a_correr→livre) ---- */
+var palco = document.getElementById('palco');
+var botaoDesenhado = document.getElementById('botao-desenhado');
+var erroFalso = document.getElementById('erro-falso');
+window.__porteGoogleEstado = 'por-armar';
+window.__porteGoogleBotao = null;
+var camadaVisivel = false;
+
+function rectoJogoDoBotao() {
+  // o recto do botão desenhado em «píxeis do aparelho» (o que o
+  // get_global_rect() do jogo devolveria): relativo ao palco, × DPR
+  var pr = palco.getBoundingClientRect();
+  var br = botaoDesenhado.getBoundingClientRect();
+  var d = window.devicePixelRatio || 1;
+  return { x: (br.left - pr.left) * d, y: (br.top - pr.top) * d,
+    w: br.width * d, h: br.height * d };
+}
+function porteGoogleRect(x, y, w, h) {
+  // VERBATIM a fórmula de __porteGoogleRect (a tela é o palco)
+  var b = window.__porteGoogleBotao;
+  if (!b || window.__porteGoogleEstado !== 'armado') return;
+  var r = palco.getBoundingClientRect();
+  var d = window.devicePixelRatio || 1;
+  b.style.left = (r.left + x / d) + 'px';
+  b.style.top = (r.top + y / d) + 'px';
+  b.style.width = (w / d) + 'px';
+  b.style.height = (h / d) + 'px';
+  b.style.display = 'block';
+}
+function reposicionar(motivo) {
+  var j = rectoJogoDoBotao();
+  porteGoogleRect(j.x, j.y, j.w, j.h);
+  var b = window.__porteGoogleBotao;
+  if (!b) return;
+  var lr = b.getBoundingClientRect();
+  var br = botaoDesenhado.getBoundingClientRect();
+  var dx = lr.left - br.left, dy = lr.top - br.top;
+  var dw = lr.width - br.width, dh = lr.height - br.height;
+  log('camada posta (' + motivo + '): ' + rectTxt(lr) +
+    ' · botão desenhado: ' + rectTxt(br) +
+    ' · DELTA dx=' + dx.toFixed(1) + ' dy=' + dy.toFixed(1) +
+    ' dw=' + dw.toFixed(1) + ' dh=' + dh.toFixed(1),
+    (Math.abs(dx) < 1.5 && Math.abs(dy) < 1.5) ? 'info' : 'mau');
+}
+function armar(manual) {
+  if (window.__porteGoogleEstado === 'a_correr') {
+    log('armar ignorado: o fluxo está a correr', 'info'); return;
+  }
+  if (window.__porteGoogleEstado === 'armado' && !manual) return;
+  window.__porteGoogleEstado = 'armado';
+  log('a armar a camada — pré-carga do GIS (como no jogo)' +
+    (manual ? ' [manual]' : ''), 'passo');
+  var p = window.__porteGisCarregar();
+  p.then(function () { log('GIS pré-carregado: pronto para o toque', 'info'); },
+    function (e) { log('pré-carga do GIS FALHOU: ' + (e && e.message), 'mau'); });
+  if (!window.__porteGoogleBotao) {
+    var b = document.createElement('button');
+    b.id = 'porte-google-dom';
+    b.type = 'button';
+    b.setAttribute('aria-label', 'Entrar com o Google');
+    b.style.cssText = 'position:fixed;display:none;' +
+      'opacity:0;background:transparent;border:0;' +
+      'margin:0;padding:0;z-index:9000;cursor:pointer;' +
+      '-webkit-tap-highlight-color:transparent;' +
+      'touch-action:manipulation;';
+    b.addEventListener('click', function () {
+      log('★ CLIQUE CAIU NA CAMADA — gesto DOM verdadeiro', 'ok');
+      correr();
+    });
+    document.body.appendChild(b);
+    window.__porteGoogleBotao = b;
+  }
+  if (camadaVisivel) mostrarCamada(true);
+  reposicionar('armação');
+  log('CAMADA ARMADA sobre o botão desenhado — toque nele', 'ok');
+}
+function desfechoFalha(origem) {
+  window.__porteGoogleEstado = 'livre';
+  erroFalso.textContent = 'Não foi possível falar com o Google agora. Tente outra vez.';
+  log('DESFECHO: FALHA (' + origem + ') — a porta do jogo mostraria a mensagem genérica aqui', 'mau');
+  log('a re-armar para nova tentativa (como no jogo)…', 'info');
+  setTimeout(function () { armar(false); }, 60);
+}
+function correr() {
+  if (window.__porteGoogleEstado !== 'armado') {
+    log('correr ignorado: estado=' + window.__porteGoogleEstado, 'mau'); return;
+  }
+  window.__porteGoogleEstado = 'a_correr';
+  if (window.__porteGoogleBotao)
+    window.__porteGoogleBotao.style.display = 'none';
+  log('«começar»: a correr o fluxo dentro do clique · userActivation.isActive=' +
+    navigator.userActivation.isActive, 'passo');
+  window.__porteGisCarregar().then(function () {
+    log('GIS pronto — initialize() · a chamar prompt() · isActive=' +
+      navigator.userActivation.isActive, 'passo');
+    google.accounts.id.initialize({
+      client_id: CLIENT_ID,
+      callback: function (resposta) {
+        var cred = (resposta && resposta.credential) || '';
+        log('CALLBACK DO GOOGLE: credencial com ' + cred.length + ' caracteres', 'ok');
+        if (cred) {
+          try {
+            var p = JSON.parse(decodeURIComponent(escape(atob(
+              cred.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')))));
+            log('token: iss=' + p.iss + ' · aud confere: ' +
+              (p.aud === CLIENT_ID) + ' · email_verified=' +
+              p.email_verified + ' · email=' + (p.email || ''), 'info');
+          } catch (e) { log('token: não li os claims (' + e.message + ')', 'info'); }
+          window.__porteGoogleEstado = 'livre';
+          erroFalso.textContent = '';
+          log('RESULTADO: O GOOGLE FUNCIONOU PELA CAMADA ★', 'ok');
+        } else {
+          desfechoFalha('callback sem credencial');
+        }
+      }
+    });
+    google.accounts.id.prompt(function (momento) {
+      if (!momento) { log('momento vazio', 'mau'); return; }
+      if (momento.isDisplayMoment && momento.isDisplayMoment())
+        log('momento: EXIBIDO (a janela do Google abriu)', 'ok');
+      if (momento.isNotDisplayed && momento.isNotDisplayed()) {
+        var m1 = momento.getNotDisplayedReason ? momento.getNotDisplayedReason() : '?';
+        log('momento: NÃO EXIBIDO — motivo (getNotDisplayedReason): ' + m1, 'mau');
+        desfechoFalha('prompt não exibido: ' + m1);
+      }
+      if (momento.isSkippedMoment && momento.isSkippedMoment()) {
+        var m2 = momento.getSkippedReason ? momento.getSkippedReason() : '?';
+        log('momento: SALTADO — motivo (getSkippedReason): ' + m2, 'mau');
+        desfechoFalha('prompt saltado: ' + m2);
+      }
+      if (momento.isDismissedMoment && momento.isDismissedMoment()) {
+        var m3 = momento.getDismissedReason ? momento.getDismissedReason() : '?';
+        log('momento: FECHADO — motivo (getDismissedReason): ' + m3 +
+          ' · NOTA: no jogo este momento NÃO tem desfecho (a falha não chega)', 'mau');
+        window.__porteGoogleEstado = 'livre';
+        log('a re-armar (manual, só aqui no diagnóstico)', 'info');
+        setTimeout(function () { armar(false); }, 60);
+      }
+    });
+  }).catch(function (e) {
+    log('o GIS não carregou dentro do clique: ' + (e && e.message), 'mau');
+    desfechoFalha('gis-' + (e && e.message));
+  });
+}
+function mostrarCamada(forcar) {
+  var b = window.__porteGoogleBotao;
+  if (!b) { log('ainda não há camada — arme primeiro', 'mau'); return; }
+  camadaVisivel = forcar ? true : !camadaVisivel;
+  if (camadaVisivel) {
+    b.style.opacity = '0.45'; b.style.background = 'rgba(255,0,0,0.45)';
+    log('camada VISÍVEL (vermelha): fotografe — ela tem de cobrir exactamente o botão «Entrar com o Google»', 'passo');
+  } else {
+    b.style.opacity = '0'; b.style.background = 'transparent';
+    log('camada escondida outra vez', 'info');
+  }
+}
+
+/* ---- onde cai o toque: o instrumento de H1 ---- */
+document.addEventListener('pointerdown', function (ev) {
+  var x = ev.clientX, y = ev.clientY;
+  var el = document.elementFromPoint(x, y);
+  var nome = el ? (el.id ? '#' + el.id : el.tagName) : 'nada';
+  var b = window.__porteGoogleBotao;
+  var naCamada = false, noBotao = false;
+  if (b && window.__porteGoogleEstado === 'armado') {
+    var lr = b.getBoundingClientRect();
+    naCamada = x >= lr.left && x <= lr.right && y >= lr.top && y <= lr.bottom;
+  }
+  var br = botaoDesenhado.getBoundingClientRect();
+  noBotao = x >= br.left && x <= br.right && y >= br.top && y <= br.bottom;
+  var vv = window.visualViewport;
+  log('TOQUE em ' + Math.round(x) + ',' + Math.round(y) +
+    ' · elemento no ponto: ' + nome +
+    ' · dentro da camada: ' + naCamada +
+    ' · dentro do botão desenhado: ' + noBotao +
+    ' · isActive=' + navigator.userActivation.isActive +
+    (vv ? ' · visualViewport scale=' + vv.scale.toFixed(2) : ''), 'passo');
+}, true);
+botaoDesenhado.addEventListener('click', function () {
+  log('★ CLIQUE CAIU NO BOTÃO DESENHADO — FORA DA CAMADA (no jogo, isto é o caminho do motor, sem gesto)', 'mau');
+});
+palco.addEventListener('click', function (ev) {
+  if (ev.target === palco)
+    log('clique no fundo do palco (fora do painel)', 'info');
+});
+document.getElementById('btn-armar').addEventListener('click', function () { armar(true); });
+document.getElementById('btn-mostrar').addEventListener('click', function () { mostrarCamada(false); });
+window.addEventListener('resize', function () {
+  if (window.__porteGoogleEstado === 'armado') reposicionar('resize');
+});
+window.addEventListener('scroll', function () {
+  // a camada é fixed e o palco está no fluxo: em scroll, segue o
+  // botão em silêncio e só regista se o delta ficar errado
+  if (window.__porteGoogleEstado !== 'armado') return;
+  var j = rectoJogoDoBotao();
+  porteGoogleRect(j.x, j.y, j.w, j.h);
+  var b = window.__porteGoogleBotao;
+  if (!b) return;
+  var lr = b.getBoundingClientRect();
+  var br = botaoDesenhado.getBoundingClientRect();
+  if (Math.abs(lr.left - br.left) >= 1.5 || Math.abs(lr.top - br.top) >= 1.5)
+    log('scroll: DELTA errado — camada ' + rectTxt(lr) + ' · botão ' + rectTxt(br), 'mau');
+}, { passive: true });
+if (window.visualViewport)
+  window.visualViewport.addEventListener('resize', function () {
+    if (window.__porteGoogleEstado === 'armado') reposicionar('visualViewport');
+  });
+
+/* ---- a testemunha: o fluxo simples da diag1, na mesma página ---- */
+document.getElementById('btn-testemunha').addEventListener('click', function () {
+  log('TESTEMUNHA: clique DOM directo — a carregar o GIS dentro do clique (como a diag1)', 'passo');
+  window.__porteGisCarregar().then(function () {
+    google.accounts.id.initialize({
+      client_id: CLIENT_ID,
+      callback: function (resposta) {
+        var cred = (resposta && resposta.credential) || '';
+        log('TESTEMUNHA callback: credencial com ' + cred.length + ' caracteres',
+          cred ? 'ok' : 'mau');
+        if (cred) log('RESULTADO DA TESTEMUNHA: FUNCIONOU ★', 'ok');
+      }
+    });
+    google.accounts.id.prompt(function (momento) {
+      if (!momento) return;
+      if (momento.isNotDisplayed && momento.isNotDisplayed())
+        log('TESTEMUNHA não exibido: ' + (momento.getNotDisplayedReason ? momento.getNotDisplayedReason() : '?'), 'mau');
+      if (momento.isSkippedMoment && momento.isSkippedMoment())
+        log('TESTEMUNHA saltado: ' + (momento.getSkippedReason ? momento.getSkippedReason() : '?'), 'mau');
+      if (momento.isDismissedMoment && momento.isDismissedMoment())
+        log('TESTEMUNHA fechado: ' + (momento.getDismissedReason ? momento.getDismissedReason() : '?'), 'info');
+    });
+  }).catch(function (e) { log('TESTEMUNHA: o GIS falhou: ' + (e && e.message), 'mau'); });
+});
+
+/* ---- arranque: o ambiente, como na diag1 ---- */
+(function () {
+  var d = window.devicePixelRatio || 1;
+  log('ambiente: DPR=' + d + ' · janela ' + window.innerWidth + '×' +
+    window.innerHeight + ' · palco: ' + rectTxt(palco.getBoundingClientRect()), 'info');
+  log('userAgent: ' + navigator.userAgent, 'info');
+  log('crossOriginIsolated=' + window.crossOriginIsolated +
+    ' · cookieEnabled=' + navigator.cookieEnabled, 'info');
+  if (document.hasStorageAccess)
+    document.hasStorageAccess().then(function (v) {
+      log('hasStorageAccess=' + v, 'info');
+    });
+  armar(false);
+})();
+</script>
+</body>
+</html>
