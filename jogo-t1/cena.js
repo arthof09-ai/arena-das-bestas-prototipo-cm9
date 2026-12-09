@@ -2825,6 +2825,7 @@
             function baseWidthPadrao() {
                 return Math.max(area.cols * CELL * 1.25, area.rows * CELL * Math.sin(1.12) * 1.25 * width / Math.max(150, height - 110));
             }
+            const FOLGA_VW_RETRATO = 89;   /* VOLTA 2 (D8): tecto de largura visível em retrato; recurso 89 — ver zoomRange */
             function zoomRange() {
                 /* CORRECÇÃO t-mapa-trono (bancada, item 6): neste mapa o
                    zoom-out pára em 0,52× — é o enquadramento da composição
@@ -2841,7 +2842,14 @@
                    onde a largura visível chega a 285 m (o sector de
                    272 m + uma respiração) — mais aberto, a borda do
                    chão lia-se sobre o fundo escuro. */
-                return { min: options.mapa === 'trono' ? .52 : trocaMapa ? Math.max(.45, baseWidth() / 285) : .45, max: baseWidth() / 3 };
+                /* VOLTA 2 DAS CÂMERAS (D8): em retrato (width < height)
+                   o zoom-out pára onde a largura visível chega a
+                   FOLGA_VW_RETRATO — a 208 m o fotograma satura em
+                   todos os azimutes (medido); a 150 o centro está
+                   limpo. O ramo do trono (.52) vem primeiro e precede
+                   esta regra. Se a cláusula (v) da E-EXC2 não for
+                   concedida, FOLGA_VW_RETRATO cai para 89. */
+                return { min: options.mapa === 'trono' ? .52 : trocaMapa ? (width < height ? Math.max(.45, baseWidth() / FOLGA_VW_RETRATO) : Math.max(.45, baseWidth() / 285)) : .45, max: baseWidth() / 3 };
             }
             function setZoom(v) {
                 if (!Number.isFinite(v))
@@ -3298,64 +3306,207 @@
                 sol.piso = pisoGuarda;
                 return sol;
             }
-            function folgaCampo(alvo, p, a, vw, dist) {
-                /* > 0: o fotograma cumpre a doutrina no campo; ≤ 0: viola.
-                   Devolve a pior de duas medidas:
-                   (A) o raio de baixo do quadro passa ACIMA do perfil do
-                       terreno em todo o corredor entre a câmera e o ponto
-                       onde poisaria — a folha de terreno não tem
-                       espessura: um raio que passa por baixo dela lê o
-                       avesso/vazio (a vista da queixa do Mestre, medida
-                       no Passo 1: a pitch 0,06 o raio de baixo passava
-                       ~6,4 m abaixo da crista do terreno);
-                   (B) o raio de cima do quadro poisa DENTRO do quadrado
-                       do mundo (360×360; meia-extensão 174 com margem)
-                       — sem isto, a pitch baixo com zoom fora, o topo do
-                       quadro enquadra para lá do fim do chão. */
-                const H = vw * height / width, hs = vw / width * 36;
-                const topOff = H / 2 - hs, botOff = H / 2 + hs;
-                const fx = -Math.sin(a), fz = -Math.cos(a), rx = Math.cos(a), rz = -Math.sin(a);
-                const sinp = Math.sin(p), cosp = Math.cos(p), tanp = sinp / cosp, yT = alvo.y;
-                let m = Infinity;
-                for (const u of [-vw / 2, vw / 2]) {
-                    const ox = alvo.x + rx * u, oz = alvo.z + rz * u;
-                    const bx = fx > 1e-9 ? (174 - ox) / fx : fx < -1e-9 ? (-174 - ox) / fx : Infinity;
-                    const bz = fz > 1e-9 ? (174 - oz) / fz : fz < -1e-9 ? (-174 - oz) / fz : Infinity;
-                    m = Math.min(m, Math.min(bx, bz) - (topOff + yT * cosp) / sinp);
+            /* GUARDA DE ENQUADRAMENTO — VOLTA 3 DAS CÂMERAS (varredura,
+               sentença do juiz, volta 3). A medida da volta 2
+               (A′′/B′′) mantém-se; muda o CAMINHO até ao pitch
+               desenhado: o perfil nasce em GRADE FIXA de 1 m
+               (FOLGA_PASSO), independente do pitch pedido — sem
+               refino — e, após a bissecção, a VARREDURA varre de p
+               até hi, a subir, em passos de FOLGA_SCAN_PASSO e
+               devolve o PRIMEIRO pitch que passa (o vale que a
+               bissecção saltou por assumir monotonia — M9). Limite
+               de FOLGA_SCAN_CAP avaliações (alcance 0,30 acima do
+               pedido); sem vale, devolve hi. O espigão da E-EXC1
+               (0,0705 → 0,2288 em 0,25° de azimute) morre aqui
+               (0,0169 medido). (A′′) o raio de baixo viola só na
+               PASSAGEM POR BAIXO COM SAÍDA — mergulhar e ficar é
+               pouso, e pouso é o render correcto; o pouso é LOCAL
+               (o nível do alvo, hT), não o plano y=0; as alturas
+               do terreno lêem-se de um perfil partilhado por
+               chamada. (B′′) o raio de cima poisa DENTRO do
+               quadrado do mundo (±174) descendo ao nível local hT,
+               nas três linhas; origem fora do mundo mede-se do
+               ponto de entrada do raio no quadrado; raio que nunca
+               entra é linha inaplicável e o centro manda.
+               Predicado único: min(A′′, B′′) ≥ −FOLGA_TOL.
+               NOTA: FOLGA_VW_RETRATO fica a 150 neste ficheiro —
+               a volta de publicação aplica /89 (E-EXC2 (v)) e
+               re-prova o nascimento em retrato. */
+            const FOLGA_TOL = 0.35;
+            const FOLGA_ALEM = 102;        /* D1: p99,9 da distribuição densa pouso→saída (≈92) + 10; máx. medido 93,3 */
+            const FOLGA_ALEM_DEG = 160;    /* D6: regime degenerado (pouso atrás da câmera) — tecto de custo, não calibração */
+            const FOLGA_PASSO = 1.0;       /* passo de refinamento do perfil */
+            const FOLGA_PERFIL_MAX = 256;  /* amostras por linha do perfil (provado suficiente neste mapa) */
+            const FOLGA_SCAN_PASSO = 0.002;  /* passo da varredura (sentença do juiz, volta 3) */
+            const FOLGA_SCAN_CAP = 150;      /* avaliações máx. da varredura (alcance 0,30 acima do pedido) */
+            const FOLGA_CREDITO_C = 40;      /* MITIGAÇÃO F6 (bancada-mitigacao-f6, SENTENCA M1): crédito de continuidade de folgaLinhaCima — casa o null do nunca-entra quando o percurso dentro do mundo tende a 0 */
+            const FOLGA_CREDITO_L1 = 20;     /* metros: percurso dentro ≥ L1 ⇒ crédito 0 (medida actual intacta) */
+            let folgaCalib = null;
+            function calibrarGuarda() {
+                /* Uma vez por cena: amplitude e declive máximo do
+                   terreno carregado, sobre a grelha de 9 m do domínio
+                   que as linhas amostram (±450 m, extrapolação incl.).
+                   ALCANCE = amplitude + 2,5; DECLIVE = declive × 1,5 —
+                   derivados do próprio mapa, nunca constantes cegas. */
+                if (folgaCalib) return folgaCalib;
+                let mn = Infinity, mx = -Infinity, decl = 0;
+                const g = 9, D = 450, grade = new Map();
+                for (let x = -D; x <= D; x += g) for (let z = -D; z <= D; z += g) {
+                    const h = world.height(x, z); grade.set(x + ',' + z, h);
+                    if (h < mn) mn = h; if (h > mx) mx = h;
                 }
-                /* (A) s = distância ao longo da frente desde o alvo
-                   (negativo = para o lado da câmera). A altura do raio
-                   de baixo sobre o ponto s é
-                   yT − botOff·cos p − (s + botOff·sin p)·tan p.
-                   Amostras em 3 linhas: centro e os dois cantos de baixo. */
-                const sIni = -botOff * sinp - dist * cosp;
-                let sFim = (yT - botOff * cosp) / tanp - botOff * sinp;
-                if (sFim < sIni) sFim = sIni;
-                if (sFim > 60) sFim = 60;
-                for (let i = 0; i <= 14; i++) {
-                    const s = sIni + (sFim - sIni) * i / 14;
-                    const yRaio = yT - botOff * cosp - (s + botOff * sinp) * tanp;
-                    for (const u of [-vw / 2, 0, vw / 2]) {
-                        const h = world.height(alvo.x + rx * u + fx * s, alvo.z + rz * u + fz * s);
-                        if (yRaio - h < m) m = yRaio - h;
+                for (let x = -D + g; x <= D - g; x += g) for (let z = -D + g; z <= D - g; z += g) {
+                    const gx = (grade.get((x + g) + ',' + z) - grade.get((x - g) + ',' + z)) / (2 * g);
+                    const gz = (grade.get(x + ',' + (z + g)) - grade.get(x + ',' + (z - g))) / (2 * g);
+                    const d = Math.hypot(gx, gz); if (d > decl) decl = d;
+                }
+                folgaCalib = { alcance: (mx - mn) + 2.5, declive: decl * 1.5 };
+                return folgaCalib;
+            }
+            function ctxGuarda(alvo, p, a, vw, dist) {
+                const H = vw * height / width, hs = vw / width * 36;
+                const ctx = {
+                    topOff: H / 2 - hs, botOff: H / 2 + hs,
+                    fx: -Math.sin(a), fz: -Math.cos(a), rx: Math.cos(a), rz: -Math.sin(a),
+                    sinp: Math.sin(p), cosp: Math.cos(p), yT: alvo.y, hT: world.height(alvo.x, alvo.z), dist
+                };
+                ctx.tanp = ctx.sinp / ctx.cosp;
+                return ctx;
+            }
+            function perfilGuarda(alvo, u, ctx0) {
+                /* Perfil de terreno de uma linha do raio de baixo:
+                   amostras [s, altura] sobre o corredor do pitch
+                   pedido — que contém os corredores de todos os
+                   pitches da bissecção (a altura do terreno não
+                   depende do pitch). */
+                const cal = calibrarGuarda();
+                const ox = alvo.x + ctx0.rx * u, oz = alvo.z + ctx0.rz * u;
+                const sPouso = (ctx0.yT - ctx0.hT - ctx0.botOff * ctx0.cosp) / ctx0.tanp - ctx0.botOff * ctx0.sinp;
+                const sIniCru = -ctx0.botOff * ctx0.sinp - ctx0.dist * ctx0.cosp;
+                const sAlto = (ctx0.yT - ctx0.hT - cal.alcance - ctx0.botOff * ctx0.cosp) / ctx0.tanp - ctx0.botOff * ctx0.sinp;
+                const sIni = Math.max(sIniCru, sAlto);
+                const sFim = sPouso >= sIni ? sPouso + FOLGA_ALEM : sIni + FOLGA_ALEM_DEG;
+                /* VOLTA 3 — GRADE FIXA (remédio 2 FORTE da E-EXC1):
+                   as amostras são posições fixas em s (passo
+                   FOLGA_PASSO), independentes do pitch pedido — o
+                   caminho de amostragem deixa de depender de q e A(q)
+                   torna-se uma função fixa de q. Não há refino: o
+                   perfil nasce denso (1 m) e fica. */
+                const pts = [];
+                const nGrade = Math.ceil((sFim - sIni) / FOLGA_PASSO);
+                for (let i = 0; i <= nGrade; i++) {
+                    const s = sIni + i * FOLGA_PASSO;
+                    pts.push([s, world.height(ox + ctx0.fx * s, oz + ctx0.fz * s)]);
+                }
+                if (pts[pts.length - 1][0] < sFim) pts.push([sFim, world.height(ox + ctx0.fx * sFim, oz + ctx0.fz * sFim)]);
+                return { ox, oz, fx: ctx0.fx, fz: ctx0.fz, pts };
+            }
+            function folgaEmPerfil(perfil, ctx, s, h) {
+                return (ctx.yT - ctx.botOff * ctx.cosp - (s + ctx.botOff * ctx.sinp) * ctx.tanp) - h;
+            }
+            function refinarPerfil(perfil, ctx) {
+                /* VOLTA 3 — grade fixa: sem refino. As amostras
+                   nascem em grade fixa de 1 m (FOLGA_PASSO),
+                   independentes do pitch pedido; todos os intervalos
+                   têm ds ≤ 1,0 e o refino não encontraria nada.
+                   Mantém-se a função para a chamada em
+                   folgaSessaoGuarda não mudar. */
+                return;
+            }
+            function classificarPerfil(perfil, ctx) {
+                let emExc = false, profExc = 0, piorSaida = null, minFora = null;
+                for (const [s, h] of perfil.pts) {
+                    const c = folgaEmPerfil(perfil, ctx, s, h);
+                    if (c < -FOLGA_TOL) { emExc = true; if (c < profExc) profExc = c; }
+                    else {
+                        if (emExc) { if (piorSaida === null || profExc < piorSaida) piorSaida = profExc; emExc = false; profExc = 0; }
+                        if (minFora === null || c < minFora) minFora = c;
                     }
                 }
+                return piorSaida !== null ? piorSaida : (minFora !== null ? minFora : 0);
+            }
+            function folgaLinhaCima(alvo, u, ctx) {
+                const ox = alvo.x + ctx.rx * u, oz = alvo.z + ctx.rz * u;
+                const viagem = (ctx.topOff + (ctx.yT - ctx.hT) * ctx.cosp) / ctx.sinp;
+                let tEnt = 0;
+                if (Math.abs(ox) > 174 || Math.abs(oz) > 174) {
+                    const cand = [];
+                    if (ctx.fx > 1e-9) cand.push((-174 - ox) / ctx.fx); if (ctx.fx < -1e-9) cand.push((174 - ox) / ctx.fx);
+                    if (ctx.fz > 1e-9) cand.push((-174 - oz) / ctx.fz); if (ctx.fz < -1e-9) cand.push((174 - oz) / ctx.fz);
+                    tEnt = Infinity;
+                    for (const t of cand) if (t >= 0 && t < tEnt) {
+                        const ex = ox + ctx.fx * t, ez = oz + ctx.fz * t;
+                        if (Math.abs(ex) <= 174 + 1e-6 && Math.abs(ez) <= 174 + 1e-6) tEnt = t;
+                    }
+                    if (!isFinite(tEnt)) return null;   /* nunca entra: linha inaplicável, o centro manda */
+                }
+                const px = ox + ctx.fx * tEnt, pz = oz + ctx.fz * tEnt;
+                const bx = ctx.fx > 1e-9 ? (174 - px) / ctx.fx : ctx.fx < -1e-9 ? (-174 - px) / ctx.fx : Infinity;
+                const bz = ctx.fz > 1e-9 ? (174 - pz) / ctx.fz : ctx.fz < -1e-9 ? (-174 - pz) / ctx.fz : Infinity;
+                const dentro = Math.min(bx, bz);
+                let credito = 0;
+                if (dentro < FOLGA_CREDITO_L1)
+                    credito = FOLGA_CREDITO_C * (1 / dentro - 1 / FOLGA_CREDITO_L1);
+                return tEnt + dentro - viagem + credito;
+            }
+            function novaSessaoGuarda(alvo, p, a, vw, dist) {
+                calibrarGuarda();
+                const ctx0 = ctxGuarda(alvo, p, a, vw, dist);
+                const perfis = new Map();
+                for (const u of [-vw / 2, 0, vw / 2]) perfis.set(u, perfilGuarda(alvo, u, ctx0));
+                return { alvo, a, vw, dist, perfis };
+            }
+            function folgaSessaoGuarda(sessao, p) {
+                const ctx = ctxGuarda(sessao.alvo, p, sessao.a, sessao.vw, sessao.dist);
+                let m = Infinity;
+                for (const u of [-sessao.vw / 2, 0, sessao.vw / 2]) {
+                    const perfil = sessao.perfis.get(u);
+                    refinarPerfil(perfil, ctx);
+                    const v = classificarPerfil(perfil, ctx);
+                    if (v < m) m = v;
+                }
+                for (const u of [-sessao.vw / 2, 0, sessao.vw / 2]) {
+                    const v = folgaLinhaCima(sessao.alvo, u, ctx);
+                    if (v !== null && v < m) m = v;
+                }
                 return m;
+            }
+            function folgaCampo(alvo, p, a, vw, dist) {
+                return folgaSessaoGuarda(novaSessaoGuarda(alvo, p, a, vw, dist), p);
             }
             function guardarEnquadramento(alvo, p, a, vw, dist) {
                 if (options.mapa === 'trono') return guardarTrono(alvo, p, a, vw);
                 if (p >= 1.4) return { p, vw };
-                if (folgaCampo(alvo, p, a, vw, dist) >= 0) return { p, vw };
-                /* Bissecção: a folga cresce com o pitch (o raio de baixo
-                   levanta sobre o corredor e o de cima encurta o alcance);
-                   procura o menor pitch que cumpre, entre o pedido e o
-                   tecto legal. Se nem a 1,4 cumprir, devolve 1,4 (o melhor
-                   possível dentro da lei antiga). */
+                const sessao = novaSessaoGuarda(alvo, p, a, vw, dist);
+                if (folgaSessaoGuarda(sessao, p) >= -FOLGA_TOL) return { p, vw };
+                /* Bissecção: mantém o invariante «hi cumpre a medida
+                   amostrada». A medida NÃO é monótona — em 88/1.080
+                   curvas amostradas na v1 (8,1%; ordem confirmada na
+                   v2) há ≥ 2 transições passa→falha→passa — por isso
+                   o desenhado cumpre a medida, sem ser garantidamente
+                   o menor pitch que a cumpre (overshoot medido ≤ 0,05
+                   fora de platô de limiar; D9). Se nem a 1,4 cumprir,
+                   devolve 1,4 (o melhor possível dentro da lei). */
                 let lo = p, hi = 1.4;
-                if (folgaCampo(alvo, hi, a, vw, dist) < 0) return { p: hi, vw };
-                for (let i = 0; i < 16; i++) {
+                if (folgaSessaoGuarda(sessao, hi) < -FOLGA_TOL) return { p: hi, vw };
+                for (let i = 0; i < 10; i++) {
                     const mid = (lo + hi) / 2;
-                    if (folgaCampo(alvo, mid, a, vw, dist) >= 0) hi = mid; else lo = mid;
+                    if (folgaSessaoGuarda(sessao, mid) >= -FOLGA_TOL) hi = mid; else lo = mid;
+                }
+                /* VARREDURA (remédio S da E-EXC1, volta 3, sentença
+                   do juiz): a bissecção assume monotonia (M9 diz que
+                   não há) e uma falha marginal — 0,002 abaixo do
+                   limiar num só pitch — empurra-a para o topo da
+                   banda: nasce o espigão (0,0705 → 0,2288 em 0,25°
+                   de azimute). A varredura varre de p até hi, a
+                   subir, em passos fixos de FOLGA_SCAN_PASSO e
+                   devolve o PRIMEIRO pitch que passa: o vale de
+                   passagem que a bissecção saltou. Limite de
+                   FOLGA_SCAN_CAP avaliações (alcance 0,30 acima do
+                   pedido); sem vale nesse alcance, devolve hi (o
+                   resultado da bissecção). */
+                for (let q = p + FOLGA_SCAN_PASSO, n = 0; q < hi && n < FOLGA_SCAN_CAP; q += FOLGA_SCAN_PASSO, n++) {
+                    if (folgaSessaoGuarda(sessao, q) >= -FOLGA_TOL) return { p: q, vw };
                 }
                 return { p: hi, vw };
             }
